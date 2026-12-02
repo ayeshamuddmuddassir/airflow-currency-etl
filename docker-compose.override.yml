@@ -1,0 +1,54 @@
+# Astro CLI automatically merges this file with its own docker-compose when you run `astro dev start`.
+services:
+  mongo:
+    image: mongo:7
+    container_name: mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin123
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db          # Persistent storage
+    networks:
+      - etl_network                  # Docker networking
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      meta.networking: "etl_network (bridge) - reachable as host 'mongo'"
+      meta.persistent_storage: "named volume mongo_data -> /data/db"
+
+  mongo-express:
+    image: mongo-express:latest
+    container_name: mongo-express
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://admin:admin123@mongo:27017/?authSource=admin
+      ME_CONFIG_BASICAUTH_USERNAME: admin
+      ME_CONFIG_BASICAUTH_PASSWORD: admin123
+    ports:
+      - "8081:8081"
+    networks:
+      - etl_network
+    labels:
+      meta.networking: "etl_network (bridge) - talks to MongoDB at mongo:27017"
+      meta.persistent_storage: "stateless UI; data lives in mongo_data volume"
+
+  # Attach Airflow's scheduler (where tasks run) to the same network so it can reach 'mongo'
+  scheduler:
+    networks:
+      - etl_network
+
+volumes:
+  mongo_data:
+
+networks:
+  etl_network:
+    driver: bridge
